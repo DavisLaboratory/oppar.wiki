@@ -15,30 +15,8 @@ This vignette illustrates a possible workflow for OPPAR, using [Breast Cancer Me
 ## Outlier Profile Analysis by `opa()`
 
 `opa` returns the outlier profile matrix, which is a matrix of -1 ( for down-regulated outliers), 0 ( not an outlier) and 1 (up-regulated outlier). For more information see `?opa`
-```{r, echo=FALSE, cache=TRUE}
-require(knitr)
-knitr::opts_chunk$set(message = FALSE, 
-											library(oppar), 
-											suppressPackageStartupMessages(library(Biobase)),
-											suppressPackageStartupMessages(library(limma)),
-											suppressPackageStartupMessages(library(genefilter)),
-											suppressPackageStartupMessages(library(org.Hs.eg.db)),
-											suppressPackageStartupMessages(library(genefilter)),
-											suppressPackageStartupMessages(library(gplots)))
-
-```
 
 
-
-```{r, echo = FALSE}
-library(oppar)
-library(Biobase)
-library(GEOquery)
-
-# cache reading the data ??
-cache(g <- getGEO("GSE46141"), dir = "./data", "GSE46141") # downloads data from GEO
-e <- g[[1]] # extracts the gene expression matrix as an ExpressionSet object
-```
 
 ```{r, eval=FALSE}
 library(oppar)
@@ -157,21 +135,7 @@ getSampleOutlier(bcm.opa, "GSM1124899")
 Data was retrieved from GEO database, checked for normalization and subsetted according to procedure outlined
 in the mCOPA paper. In addition, probes with no annotation were removed. The `impute` package was used to impute the missing values using K-nearest neighbours method (k = 10). The subsetted dataset is available in the package as a sample data, and contains an ExpressionSet object, storing information on samples, genes and gene expressions. We apply `opa` on Tomlins et al. data, then use `getSubtypeProbes` to get all down- regulated and all up-regulated outliers.
 
-```{r, echo= FALSE, eval=FALSE}
-library(oppar)
-library(limma)
-library(GEOquery)
-cache(tomlins <- getGEO("GSE6099"), dir = "./data", "GSE6099")
-eset <- tomlins[[1]]
-eset <- eset[rownames(exprs(eset)) %in% prob.names, colnames(exprs(eset)) %in% sample.names]
-# remove probes with no gene annotation
-eset <- eset[-idx2,]
 
-library(impute)
-exprs(eset) <- impute.knn(exprs(eset))$data
-save(eset,file ="data/Tomlins.RData")
-
-```
 
 ```{r}
 library(oppar)
