@@ -1,144 +1,52 @@
 OPPAR comes with four functions: 
 
-- `opa()` generates the outlier profile
-- `getSampleOutlier()` is used to extract the outliers detected for a given sample(s)
-- `getSubtypeProbes()` is used to extract the outliers for a group of related samples e.g subtypes
-- `mgsva()` the modified gsva function ( work in progress)
+- **opa()** generates the outlier profile using the method described in    [mcopa](http://jclinbioinformatics.biomedcentral.com/articles/10.1186/2043-9113-2-22)
+- **getSampleOutlier()** is used to extract the outliers detected for a given sample(s)
+- **getSubtypeProbes()** is used to extract the outliers for a group of related samples e.g subtypes
+- **gsva()** A modified version of gsva function in GSVA package is presented here.
+    The original function returns negative enrichment scores (es) for samples 
+    that are enriched for a gene list of down-regulated gene signature.
+    However, it is often of interest of researchers to obtain positive scores 
+    for samples that are enriched in both up gene signatures and down gene signatures.
+    In the modified version the ranking is reversed for the genes in down gene signature,
+    such that they recieve high ranks and, therefore, high es scores. The es scores for 
+    samples in down gene signature is then added to the es scores in up gene signature
+    resulting in large positive es scores for samples displaying enrichment in both up-
+    regulated genes and down-regulated genes in a given gene signature.
 
 
-This vignette illustrates a possible workflow for OPPAR, using [Breast Cancer Metastasis data](http://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE46141), and [Tomlins et al.](http://www.nature.com/ng/journal/v39/n1/full/ng1935.html) prostate cancer [data](http://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE6099).
+This vignette illustrates a possible workflow for OPPAR, using [Tomlins et al.](http://www.nature.com/ng/journal/v39/n1/full/ng1935.html) prostate cancer [data](http://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE6099). In addition, 
+[Maupin](http://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE23952)'s TGFb data have been analyzed for enrichement of a TGFb gene signature in the samples measured in this study.
 
-
-
-
-
-## Outlier Profile Analysis by `opa()`
-
-`opa` returns the outlier profile matrix, which is a matrix of -1 ( for down-regulated outliers), 0 ( not an outlier) and 1 (up-regulated outlier). For more information see `?opa`
-
-
-
-```{r, eval=FALSE}
-library(oppar)
-library(Biobase)
-library(GEOquery)
-
-g <- getGEO("GSE46141") # downloads data from GEO
-e <- g[[1]] # extracts the gene expression matrix as an ExpressionSet object
-
-```
-
-```{r, cache= TRUE, message= TRUE}
-# defining the group variable
-group <- sapply(pData(e)$source_name_ch1, function(x){ ifelse(x == "breast",0,1)})
-group <- factor(group)
-
-# running opa with default values for lower. quantile = 0.05 
-# and upper.quantile = 0.95 . see ?opa for more information
-bcm.opa <- opa(e,group=group)
-bcm.opa
-
-```
-
-The matrix containing the outlier profiles is called `profileMatrix` and can be accessed using the $ operator.
-The `upper.quantile` and `lower.quantile` parameters used to run the function can also be retrieved using this
-operator.
-
-```{r}
-bcm.opa$profileMatrix[1:6,1:5]
-bcm.opa$upper.quantile
-bcm.opa$lower.quantile
-```
-
-Genes with high variations across samples, that also are outliers, may provide interesting insights into biological systems driving metastatatic spread of breat cancer tumors to other tissues. Here we select the top 500 genes with high variances.
-
-```{r}
-library(genefilter)
-gene.vars <- rowSds(exprs(e))
-# order genes with respect to standard deviations
-idx <- order(gene.vars, decreasing = TRUE)[1:500]
-sum(fData(e)$ID[idx] %in% rownames(bcm.opa$profileMatrix))
-
-idx2 <- which(rownames(bcm.opa$profileMatrix) %in% fData(e)$ID[idx])
-
-fData(e)$GeneSymbol[idx][which(fData(e)$ID[idx] %in% rownames(bcm.opa$profileMatrix))]
-```
-
-Below is a heatmap of the detected outlier probes . The heatmap suggests that outlier probes, which also have high variations across samples, have higher expression values in liver samples, but are expressed at low levels in other samples. These outlier probes can also cluster the liver samples together. This may suggests that breast cancer tumors metastasizing to liver may have a distinct outlier profile compared to tumors metastasizing to other tissues.
-
-```{r, fig.height = 7, fig.width = 7}
-
-# what are subtypes here
-library(RColorBrewer)
-library(gplots)
-subtypes <- unique(pData(e)$source_name_ch1)
-hmcol <- colorRampPalette(brewer.pal(9,"GnBu"))(100)
-cols <- palette(brewer.pal(8,"Dark2"))[as.numeric(pData(e)$source_name)]
-cols <- palette(brewer.pal(8,"Dark2"))[as.numeric(pData(e)$source_name)]
-
-heatmap.2(exprs(e)[rownames(exprs(e)) %in% rownames(bcm.opa$profileMatrix[idx2,]), ],
-					trace = "none",
-					ColSideColors = cols,
-					col = hmcol,
-					Rowv = TRUE,
-					Colv = TRUE,
-					labRow = fData(e)$GeneSymbol[rownames(exprs(e)) %in% rownames(bcm.opa$profileMatrix[idx2,])],
-					cexRow = 0.6)
-legend("topright",legend= as.character(subtypes),
-       fill=c("#E7298A","#7570B3","#E6AB02","gray40","#A6761D",
-       			 "#D95F02","#1B9E77","#66A61E"),
-       border=FALSE, bty="n", y.intersp = 0.8, cex=0.4)
-
-```
-
-## getSubtypeProbes()
-
-The outlier profile for liver samples can be extracted using `getSubtypeProbes`. One can then use this information to see what Gene Ontology (GO) terms or pathways these outliers are enriched for.
-
-
-```{r}
-#get the index of the samples taken from liver
-index <- which(pData(e)$source_name_ch1 == "liver")
-samples <- rownames(pData(e)[index,])
-samples <- match(samples, colnames(bcm.opa$profileMatrix))
-samples <- Reduce(c,samples)
-
-liver.subtype.outlier <- getSubtypeProbes(bcm.opa, samples)
-
-# matching probe names
-liver.subtype.withAnno <- lapply(liver.subtype.outlier,
-																function(x){
-																	droplevels(fData(e)$GeneSymbol[rownames(fData(e)) %in% x])
-																	})
-liver.subtype.withAnno
-
-```
+**Please note although the analysis presented here have been done on microarray studies,
+one can apply oppar tools to RPKM values of gene expression measurements in NGS studies.**
 
 
 
-## getSampleOutlier()
-
-`getSampleOutlier` retrieves the individual outlier profiles for one or more samples. Either sample names, or their corresponding indices in the `profileMatrix` can be used to extract sample-specific profiles.
-Here, we retrieve the outlier profile for sample "GSM1124899"
-
-```{r}
-getSampleOutlier(bcm.opa, "GSM1124899")
-
-```
-
-
-
-----
+-----
 
 # Analysis of Tomlins et al. prostate cancer dataset
 
 Data was retrieved from GEO database, checked for normalization and subsetted according to procedure outlined
 in the mCOPA paper. In addition, probes with no annotation were removed. The `impute` package was used to impute the missing values using K-nearest neighbours method (k = 10). The subsetted dataset is available in the package as a sample data, and contains an ExpressionSet object, storing information on samples, genes and gene expressions. We apply `opa` on Tomlins et al. data, then use `getSubtypeProbes` to get all down- regulated and all up-regulated outliers.
 
+`opa` returns the outlier profile matrix, which is a matrix of -1 ( for down-regulated outliers), 0 ( not an outlier) and 1 (up-regulated outlier). For more information see `?opa`
 
+For a brief overview of `oppar` package and functions, please see `?oppar`
+
+```{r, echo=FALSE}
+require(knitr)
+knitr::opts_chunk$set(message = FALSE, 
+											library(oppar), 
+											suppressPackageStartupMessages(library(Biobase)),
+											suppressPackageStartupMessages(library(limma)),
+											suppressPackageStartupMessages(library(GO.db)),
+											suppressPackageStartupMessages(library(org.Hs.eg.db))
+											)
+
+```
 
 ```{r}
-library(oppar)
 data(Tomlins) # loads processed Tomlins data
 
 # the first 21 samples are Normal samples, and the rest of 
@@ -155,9 +63,32 @@ g
 tomlins.opa <- opa(eset, group = g, lower.quantile = 0.1)
 tomlins.opa
 
-# use getSubtypeProbes() to extract all down-regulated and all up-regulated outliers
+```
+
+The matrix containing the outlier profiles is called `profileMatrix` and can be accessed using the $ operator.
+The `upper.quantile` and `lower.quantile` parameters used to run the function can also be retrieved using this
+operator.
+
+```{r}
+tomlins.opa$profileMatrix[1:6,1:5]
+tomlins.opa$upper.quantile
+tomlins.opa$lower.quantile
+```
+
+We can extract outlier profiles for any individual samples in the `profileMatrix`, using `getSampleOutlier`. see `?getSampleOutlier` for more detailed information
+
+```{r}
+getSampleOutlier(tomlins.opa, c(1,5))
+
+```
+
+
+Extracting down-regulated and up-regulated outliers in all samples using `getSubtypeProbes`:
+```{r}
+
 outlier.list <- getSubtypeProbes(tomlins.opa, 1:ncol(tomlins.opa$profileMatrix))
 ```
+
 
 We can then obtain a list of GO terms from `org.Hs.eg.db`. Each element of the list will be a GO terms with the Entrez gene IDs corresponding to that term. We can the apply `mroast` from `limma` package for multiple gene set enrichment testing.
 
@@ -245,6 +176,7 @@ head(down_mroast, n=5)
 
 And extract GO terms for the top 10 results:
 ```{r}
+
 go_terms_down <- rownames(down_mroast[1:10,])
 
 dr2tab <- select(GO.db, keys=go_terms_down,
